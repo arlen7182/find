@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>找共同空檔</title>
+<meta name="description" content="多人排時間的共享日曆。每個人輸入名字後，在日曆上點出自己有事的日期，頁面會即時統計並列出大家都有空的日子。類似 When2meet、Doodle 的找日期投票工具，石灰色底配磚紅色標記。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#211e1b);--ink:light-dark(#141210,#f1ede7);--mute:light-dark(#6b655e,#a59e95);--line:light-dark(#d4cfc8,#3a3530);--brick:#c8371e;--heat:light-dark(20,20,20);--hc:light-dark(rgba(20,18,16,.13),rgba(241,237,231,.12))}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk","Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--brick);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{padding:28px 0 18px;border-bottom:2px solid var(--ink)}
+header .wrap{display:flex;flex-wrap:wrap;gap:16px 32px;align-items:end;justify-content:space-between}
+h1{font-size:clamp(32px,6vw,52px);line-height:1.05;margin:0;font-weight:700;letter-spacing:-.01em}
+.sub{color:var(--mute);margin:8px 0 0}
+.who{background:var(--panel);border:1px solid var(--line);padding:14px;display:grid;gap:10px;width:min(100%,400px)}
+.who label{font-weight:600;font-size:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row input{flex:1 1 160px;min-height:44px;padding:8px 12px;border:1px solid var(--line);background:var(--bg);font-size:16px}
+.btn{min-height:44px;padding:8px 16px;border:0;background:var(--ink);color:var(--bg);font-weight:600}
+.btn.alt{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.me{font-size:15px}.me b{color:var(--brick)}
+.flash{animation:fl .8s 2}
+@keyframes fl{50%{box-shadow:0 0 0 4px var(--brick)}}
+</style>
+<header>
+  <div class="wrap">
+    <div>
+      <h1 id="title">找一天大家都有空</h1>
+      <p class="sub" id="range"></p>
+    </div>
+    <div class="who" id="who">
+      <label for="name">先輸入你的名字，再點出你「有事」的日期</label>
+      <div class="row">
+        <input id="name" maxlength="20" placeholder="例如：小明" autocomplete="off">
+        <button class="btn" id="join">開始填</button>
+      </div>
+      <div class="me" id="me" hidden></div>
+    </div>
+  </div>
+</header>
+
+<style>
+main{padding:24px 0 48px}
+main .wrap{display:grid;gap:24px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:960px){main .wrap{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}}
+.status{font-size:14px;color:var(--mute);margin:0 0 12px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--mute);margin-bottom:14px}
+.legend i{display:inline-block;width:14px;height:14px;vertical-align:-2px;margin-right:6px;border:1px solid var(--line)}
+.month{margin-bottom:22px}
+.month h2{font-size:20px;margin:0 0 8px}
+.grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.wd{font-size:13px;color:var(--mute);text-align:center;padding:2px 0}
+.day{position:relative;aspect-ratio:1/1;min-height:44px;border:1px solid var(--line);background:var(--panel);padding:4px 6px;text-align:start;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden}
+.day::before{content:"";position:absolute;inset:0;background:var(--hc);opacity:var(--h,0);pointer-events:none}
+.day .n{font-weight:700;font-size:clamp(14px,2.4vw,20px);line-height:1;position:relative}
+.day .c{font-size:12px;color:var(--mute);position:relative;line-height:1.1}
+.day.free{border:2px solid var(--ink)}
+.day.free .c{color:var(--ink);font-weight:600}
+.day.mine{background:var(--brick);color:#fff;border-color:var(--brick)}
+.day.mine .c{color:#fff}
+.day.mine::after{content:"";position:absolute;left:8%;right:8%;top:50%;border-top:2px solid rgba(255,255,255,.7);transform:rotate(-20deg)}
+.day.out{visibility:hidden}
+.day.taken{background:repeating-linear-gradient(135deg,var(--hc) 0 6px,transparent 6px 12px),var(--panel);color:var(--mute);cursor:not-allowed}
+.day.taken .n{text-decoration:line-through}
+.day:disabled{cursor:default}
+</style>
+<main>
+  <div class="wrap">
+    <section aria-label="日曆">
+      <p class="status" id="status">連線中…</p>
+      <div class="legend">
+        <span><i style="background:var(--brick);border-color:var(--brick)"></i>你有事</span>
+        <span><i style="background:repeating-linear-gradient(135deg,var(--hc) 0 3px,transparent 3px 6px)"></i>別人有事，已鎖定</span>
+        <span><i style="border:2px solid var(--ink)"></i>大家都有空</span>
+      </div>
+      <div id="cal"></div>
+    </section>
+
+<style>
+aside{display:grid;gap:18px;align-content:start}
+.card{background:var(--panel);border:1px solid var(--line);padding:18px}
+.card h2{font-size:22px;margin:0 0 4px;line-height:1.2}
+.big{font-size:44px;font-weight:700;line-height:1;color:var(--brick)}
+.list{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:6px}
+.list li{display:flex;gap:10px;align-items:baseline;justify-content:space-between;border-top:1px solid var(--line);padding-top:6px;flex-wrap:wrap}
+.list b{font-size:17px}
+.list span{font-size:14px;color:var(--mute)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chip{border:1px solid var(--line);background:var(--bg);padding:6px 12px;min-height:36px;font-size:14px}
+.chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+.set{display:grid;gap:10px;margin-top:6px}
+.set label{display:grid;gap:4px;font-size:14px}
+.set input{min-height:44px;padding:8px 10px;border:1px solid var(--line);background:var(--bg);font-size:16px}
+.note{font-size:13px;color:var(--mute);margin:8px 0 0}
+</style>
+    <aside>
+      <div class="card" id="result">
+        <h2>結果</h2>
+        <p class="note">還沒有人填。</p>
+      </div>
+      <div class="card">
+        <h2>已回覆 <span id="cnt">0</span> 人</h2>
+        <p class="note">點名字可以切換成那個人來修改（例如換手機時）。</p>
+        <div class="chips" id="people"></div>
+      </div>
+      <div class="card">
+        <details>
+          <summary>設定標題與日期範圍</summary>
+          <div class="set">
+            <label>標題<input id="sTitle" maxlength="40"></label>
+            <label>開始日期<input id="sStart" type="date"></label>
+            <label>結束日期<input id="sEnd" type="date"></label>
+            <button class="btn" id="sSave">儲存設定</button>
+            <p class="note" id="sMsg">範圍最多 120 天。改了之後所有人都會看到新的範圍。</p>
+          </div>
+        </details>
+      </div>
+    </aside>
+  </div>
+</main>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const pad=n=>String(n).padStart(2,'0');
+const key=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const parse=s=>{const[a,b,c]=String(s).split('-').map(Number);return new Date(a,(b||1)-1,c||1)};
+const addDays=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const WD='日一二三四五六';
+const fmt=k=>{const d=parse(k);return (d.getMonth()+1)+'/'+d.getDate()+'（'+WD[d.getDay()]+'）'};
+const hash=s=>{let h=0x811c9dc5;for(const ch of s){h^=ch.codePointAt(0);h=Math.imul(h,0x01000193)>>>0}return 'p'+h.toString(16)};
+const today=new Date();today.setHours(0,0,0,0);
+
+let cfg={title:'找一天大家都有空',start:'2027-01-01',end:'2027-02-21'};
+let people={};
+let me=null;
+let myBusy=new Set();
+let db=null;
+let dirty=false,saving=false,pending=false,saveTimer=null;
+
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+const status=t=>{$('#status').textContent=t};
+
+function days(){
+  let s=parse(cfg.start),e=parse(cfg.end);
+  if(isNaN(s)||isNaN(e)||e<s){s=today;e=addDays(today,34)}
+  const out=[];for(let d=new Date(s);d<=e&&out.length<120;d=addDays(d,1))out.push(key(d));
+  return out;
+}
+function busyMap(){
+  const m={};
+  for(const[id,p]of Object.entries(people)){
+    const b=id===me?myBusy:new Set(p.busy||[]);
+    for(const k of b)(m[k]=m[k]||[]).push(p.name);
+  }
+  return m;
+}
+
+function render(){
+  $('#title').textContent=cfg.title||'找一天大家都有空';
+  document.title=cfg.title||'找共同空檔';
+  const ds=days();
+  $('#range').textContent='範圍：'+fmt(ds[0])+' 到 '+fmt(ds[ds.length-1])+'，共 '+ds.length+' 天';
+  const total=Object.keys(people).length;
+  const bm=busyMap();
+  const inR=new Set(ds);
+  // calendar
+  const months=[];
+  for(const k of ds){const m=k.slice(0,7);if(months[months.length-1]!==m)months.push(m)}
+  $('#cal').innerHTML=months.map(m=>{
+    const first=parse(m+'-01');
+    const cells=[];
+    for(let i=0;i<first.getDay();i++)cells.push('<span class="day out"></span>');
+    for(let d=new Date(first);d.getMonth()===first.getMonth();d=addDays(d,1)){
+      const k=key(d);
+      if(!inR.has(k)){cells.push('<button class="day" disabled style="opacity:.35"><span class="n">'+d.getDate()+'</span></button>');continue}
+      const n=(bm[k]||[]).length;
+      const mine=me&&myBusy.has(k);
+      const free=total>0&&n===0;
+      const taken=!mine&&n>0;
+      if(taken){cells.push('<button class="day taken" disabled aria-label="'+esc(fmt(k)+'，'+bm[k].join('、')+' 有事，已鎖定')+'" title="'+esc(bm[k].join('、')+' 有事')+'"><span class="n">'+d.getDate()+'</span><span class="c">'+esc(bm[k].length>1?bm[k].length+'人有事':bm[k][0])+'</span></button>');continue}
+      const label=fmt(k)+(n?'，'+n+' 人有事':'，大家都有空')+(mine?'，你有事':'');
+      cells.push('<button class="day'+(mine?' mine':'')+(free?' free':'')+'" data-k="'+k+'" style="--h:'+(total?n/total:0)+'" aria-pressed="'+!!mine+'" aria-label="'+esc(label)+'"><span class="n">'+d.getDate()+'</span><span class="c">'+(total?(n?n+'人有事':'都有空'):'')+'</span></button>');
+    }
+    return '<div class="month"><h2>'+first.getFullYear()+' 年 '+(first.getMonth()+1)+' 月</h2><div class="grid">'+[...WD].map(w=>'<span class="wd">'+w+'</span>').join('')+cells.join('')+'</div></div>';
+  }).join('');
+  // people
+  $('#cnt').textContent=total;
+  const ids=Object.keys(people).sort((a,b)=>people[a].name.localeCompare(people[b].name,'zh-Hant'));
+  $('#people').innerHTML=ids.length?ids.map(id=>'<button class="chip'+(id===me?' on':'')+'" data-id="'+id+'">'+esc(people[id].name)+'</button>').join(''):'<span class="note">還沒有人。</span>';
+  // me
+  const meEl=$('#me');
+  if(me&&people[me]){meEl.hidden=false;meEl.innerHTML='正在填：<b>'+esc(people[me].name)+'</b>・已標 '+myBusy.size+' 天有事　<button class="chip" id="leave">換人</button> <button class="chip" id="del">刪除我的回覆</button>'}
+  else meEl.hidden=true;
+  // result
+  const r=$('#result');
+  if(!total){r.innerHTML='<h2>結果</h2><p class="note">還沒有人填。把這頁的連結傳給大家，每個人填完這裡就會顯示誰哪天有空。</p>';return}
+  const free=ds.filter(k=>!bm[k]);
+  if(free.length){
+    r.innerHTML='<h2>大家都有空的日子</h2><div class="big">'+free.length+' 天</div><ul class="list">'+free.slice(0,12).map(k=>'<li><b>'+fmt(k)+'</b><span>'+total+' 人都可以</span></li>').join('')+'</ul>'+(free.length>12?'<p class="note">另外還有 '+(free.length-12)+' 天，日曆上粗框的都是。</p>':'');
+  }else{
+    const best=ds.slice().sort((a,b)=>(bm[a]||[]).length-(bm[b]||[]).length||a.localeCompare(b)).slice(0,6);
+    r.innerHTML='<h2>沒有全員都有空的日子</h2><p class="note">最少人有事的是：</p><ul class="list">'+best.map(k=>'<li><b>'+fmt(k)+'</b><span>'+bm[k].length+' 人有事：'+bm[k].map(esc).join('、')+'</span></li>').join('')+'</ul>';
+  }
+}
+
+function useMe(id){
+  me=id;myBusy=new Set((people[id]&&people[id].busy)||[]);dirty=false;
+  store.set('freeday-me',id);render();
+}
+async function join(){
+  const name=$('#name').value.trim();
+  if(!name){$('#name').focus();return}
+  if(!db){status('還沒連上共享資料，請稍等再試。');return}
+  const id=hash(name);
+  if(!people[id]){
+    people[id]={name,busy:[]};
+    try{await db.doc('people/'+id).set({name,busy:[],t:Date.now()})}catch(e){status('加入失敗：請檢查網路，或 Firebase 規則是否設定好。');delete people[id];render();return}
+  }
+  $('#name').value='';useMe(id);
+}
+function queueSave(){dirty=true;clearTimeout(saveTimer);saveTimer=setTimeout(flush,500)}
+async function flush(){
+  if(!db||!me)return;
+  if(saving){pending=true;return}
+  saving=true;status('儲存中…');
+  try{await db.doc('people/'+me).set({name:people[me].name,busy:[...myBusy].sort(),t:Date.now()});status('已儲存，所有人都看得到。');}
+  catch(e){status('儲存失敗：請檢查網路，或 Firebase 規則是否設定好。')}
+  saving=false;
+  if(pending){pending=false;flush()}else dirty=false;
+}
+
+document.addEventListener('click',async e=>{
+  const day=e.target.closest('.day[data-k]');
+  if(day){
+    if(!me){const w=$('#who');w.classList.remove('flash');void w.offsetWidth;w.classList.add('flash');$('#name').focus();return}
+    const k=day.dataset.k;myBusy.has(k)?myBusy.delete(k):myBusy.add(k);
+    render();queueSave();return;
+  }
+  const chip=e.target.closest('.chip[data-id]');
+  if(chip){useMe(chip.dataset.id);return}
+  if(e.target.id==='leave'){me=null;myBusy=new Set();store.set('freeday-me','');render();$('#name').focus();return}
+  if(e.target.id==='del'){
+    const b=e.target;
+    if(b.dataset.c!=='1'){b.dataset.c='1';b.textContent='再按一次確定刪除';return}
+    const id=me;me=null;myBusy=new Set();store.set('freeday-me','');
+    try{await db.doc('people/'+id).delete();delete people[id];status('已刪除。')}catch(err){status('刪除失敗。')}
+    render();return;
+  }
+});
+$('#join').addEventListener('click',join);
+$('#name').addEventListener('keydown',e=>{if(e.key==='Enter')join()});
+$('#sSave').addEventListener('click',async()=>{
+  const t=$('#sTitle').value.trim()||'找一天大家都有空',s=$('#sStart').value,en=$('#sEnd').value;
+  const msg=$('#sMsg');
+  if(!s||!en||parse(en)<parse(s)){msg.textContent='結束日期要在開始日期之後。';return}
+  if((parse(en)-parse(s))/864e5>119){msg.textContent='範圍最多 120 天。';return}
+  if(!db){msg.textContent='還沒連上共享資料。';return}
+  try{await db.doc('config/main').set({title:t,start:s,end:en});msg.textContent='已儲存。'}catch(e){msg.textContent='儲存失敗：請檢查網路，或 Firebase 規則是否設定好。'}
+});
+function fillSettings(){$('#sTitle').value=cfg.title;$('#sStart').value=cfg.start;$('#sEnd').value=cfg.end}
+
+render();fillSettings();
+const timer=setTimeout(()=>status('連不上資料庫，請檢查網路或 Firebase 設定。'),10000);
+
+(async()=>{
+  // ===== 把下面這段換成你自己 Firebase 專案的設定 =====
+  const firebaseConfig={
+    apiKey:"貼上你的apiKey",
+    authDomain:"你的專案.firebaseapp.com",
+    projectId:"你的專案ID",
+  };
+  // =====================================================
+  try{firebase.initializeApp(firebaseConfig);db=firebase.firestore()}
+  catch(e){clearTimeout(timer);status('Firebase 設定有誤，請檢查 firebaseConfig。');return}
+  db.doc('config/main').onSnapshot(snap=>{
+    if(snap.exists){const d=snap.data();cfg={title:d.title||cfg.title,start:d.start||cfg.start,end:d.end||cfg.end};fillSettings();render()}
+  },()=>{});
+  db.collection('people').onSnapshot(snap=>{
+    clearTimeout(timer);
+    const next={};
+    for(const d of snap.docs){const v=d.data();if(v&&v.name)next[d.id]={name:String(v.name),busy:Array.isArray(v.busy)?v.busy.map(String):[]}}
+    people=next;
+    if(me&&people[me]&&!dirty&&!saving)myBusy=new Set(people[me].busy);
+    if(!me){const saved=store.get('freeday-me');if(saved&&people[saved])useMe(saved)}
+    status(Object.keys(people).length?'即時同步中。點日曆上的日期標記你有事。':'即時同步中。輸入名字就可以開始填。');
+    render();
+  },()=>{clearTimeout(timer);status('讀取共享資料失敗。')});
+})();
+}
+</script>
+</body>
+</html>
