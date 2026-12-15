@@ -118,24 +118,13 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
         <p class="note">點名字可以切換成那個人來修改（例如換手機時）。</p>
         <div class="chips" id="people"></div>
       </div>
-      <div class="card">
-        <details>
-          <summary>設定標題與日期範圍</summary>
-          <div class="set">
-            <label>標題<input id="sTitle" maxlength="40"></label>
-            <label>開始日期<input id="sStart" type="date"></label>
-            <label>結束日期<input id="sEnd" type="date"></label>
-            <button class="btn" id="sSave">儲存設定</button>
-            <p class="note" id="sMsg">範圍最多 120 天。改了之後所有人都會看到新的範圍。</p>
-          </div>
-        </details>
-      </div>
     </aside>
   </div>
 </main>
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="firebase-config.js"></script>
 <script>
 {
 const $=s=>document.querySelector(s);
@@ -148,8 +137,10 @@ const WD='日一二三四五六';
 const fmt=k=>{const d=parse(k);return (d.getMonth()+1)+'/'+d.getDate()+'（'+WD[d.getDay()]+'）'};
 const hash=s=>{let h=0x811c9dc5;for(const ch of s){h^=ch.codePointAt(0);h=Math.imul(h,0x01000193)>>>0}return 'p'+h.toString(16)};
 const today=new Date();today.setHours(0,0,0,0);
+const E=(new URLSearchParams(location.search).get('e')||'old').replace(/[^A-Za-z0-9_-]/g,'');
+const P='events/'+E+'/people';
 
-let cfg={title:'找一天大家都有空',start:'2027-01-01',end:'2027-02-21'};
+let cfg={title:'載入中…',start:'2027-01-01',end:'2027-02-21'};
 let people={};
 let me=null;
 let myBusy=new Set();
@@ -224,7 +215,7 @@ function render(){
 
 function useMe(id){
   me=id;myBusy=new Set((people[id]&&people[id].busy)||[]);dirty=false;
-  store.set('freeday-me',id);render();
+  store.set('freeday-me-'+E,id);render();
 }
 async function join(){
   const name=$('#name').value.trim();
@@ -233,7 +224,7 @@ async function join(){
   const id=hash(name);
   if(!people[id]){
     people[id]={name,busy:[]};
-    try{await db.doc('people/'+id).set({name,busy:[],t:Date.now()})}catch(e){status('加入失敗：請檢查網路，或 Firebase 規則是否設定好。');delete people[id];render();return}
+    try{await db.doc(P+'/'+id).set({name,busy:[],t:Date.now()})}catch(e){status('加入失敗：請檢查網路，或 Firebase 規則是否設定好。');delete people[id];render();return}
   }
   $('#name').value='';useMe(id);
 }
@@ -242,7 +233,7 @@ async function flush(){
   if(!db||!me)return;
   if(saving){pending=true;return}
   saving=true;status('儲存中…');
-  try{await db.doc('people/'+me).set({name:people[me].name,busy:[...myBusy].sort(),t:Date.now()});status('已儲存，所有人都看得到。');}
+  try{await db.doc(P+'/'+me).set({name:people[me].name,busy:[...myBusy].sort(),t:Date.now()});status('已儲存，所有人都看得到。');}
   catch(e){status('儲存失敗：請檢查網路，或 Firebase 規則是否設定好。')}
   saving=false;
   if(pending){pending=false;flush()}else dirty=false;
@@ -257,50 +248,36 @@ document.addEventListener('click',async e=>{
   }
   const chip=e.target.closest('.chip[data-id]');
   if(chip){useMe(chip.dataset.id);return}
-  if(e.target.id==='leave'){me=null;myBusy=new Set();store.set('freeday-me','');render();$('#name').focus();return}
+  if(e.target.id==='leave'){me=null;myBusy=new Set();store.set('freeday-me-'+E,'');render();$('#name').focus();return}
   if(e.target.id==='del'){
     const b=e.target;
     if(b.dataset.c!=='1'){b.dataset.c='1';b.textContent='再按一次確定刪除';return}
-    const id=me;me=null;myBusy=new Set();store.set('freeday-me','');
-    try{await db.doc('people/'+id).delete();delete people[id];status('已刪除。')}catch(err){status('刪除失敗。')}
+    const id=me;me=null;myBusy=new Set();store.set('freeday-me-'+E,'');
+    try{await db.doc(P+'/'+id).delete();delete people[id];status('已刪除。')}catch(err){status('刪除失敗。')}
     render();return;
   }
 });
 $('#join').addEventListener('click',join);
 $('#name').addEventListener('keydown',e=>{if(e.key==='Enter')join()});
-$('#sSave').addEventListener('click',async()=>{
-  const t=$('#sTitle').value.trim()||'找一天大家都有空',s=$('#sStart').value,en=$('#sEnd').value;
-  const msg=$('#sMsg');
-  if(!s||!en||parse(en)<parse(s)){msg.textContent='結束日期要在開始日期之後。';return}
-  if((parse(en)-parse(s))/864e5>119){msg.textContent='範圍最多 120 天。';return}
-  if(!db){msg.textContent='還沒連上共享資料。';return}
-  try{await db.doc('config/main').set({title:t,start:s,end:en});msg.textContent='已儲存。'}catch(e){msg.textContent='儲存失敗：請檢查網路，或 Firebase 規則是否設定好。'}
-});
-function fillSettings(){$('#sTitle').value=cfg.title;$('#sStart').value=cfg.start;$('#sEnd').value=cfg.end}
-
-render();fillSettings();
+render();
+function gone(t){document.querySelector('main').innerHTML='<div class="wrap"><p style="font-size:20px">'+t+'</p></div>';$('#who').hidden=true;$('#range').textContent=''}
 const timer=setTimeout(()=>status('連不上資料庫，請檢查網路或 Firebase 設定。'),10000);
 
 (async()=>{
-  // ===== 把下面這段換成你自己 Firebase 專案的設定 =====
-  const firebaseConfig={
-    apiKey:"AIzaSyAJdUnJLzcjPiXzH5CBG0SeG4YwOv7V3lI",
-    authDomain:"find-17c0a.firebaseapp.com",
-    projectId:"find-17c0a",
-  };
-  // =====================================================
-  try{firebase.initializeApp(firebaseConfig);db=firebase.firestore()}
-  catch(e){clearTimeout(timer);status('Firebase 設定有誤，請檢查 firebaseConfig。');return}
-  db.doc('config/main').onSnapshot(snap=>{
-    if(snap.exists){const d=snap.data();cfg={title:d.title||cfg.title,start:d.start||cfg.start,end:d.end||cfg.end};fillSettings();render()}
-  },()=>{});
-  db.collection('people').onSnapshot(snap=>{
+  if(!E){clearTimeout(timer);gone('這個連結沒有指定活動，請用主辦人給你的連結。');return}
+  try{firebase.initializeApp(window.FIREBASE_CONFIG);db=firebase.firestore()}
+  catch(e){clearTimeout(timer);status('Firebase 設定有誤，請檢查 firebase-config.js。');return}
+  db.doc('events/'+E).onSnapshot(snap=>{
+    if(!snap.exists){if(!snap.metadata.fromCache){clearTimeout(timer);gone('找不到這個活動，可能已經被主辦人刪除了。')}return}
+    const d=snap.data();cfg={title:d.title||cfg.title,start:d.start||cfg.start,end:d.end||cfg.end};render();
+  },()=>{clearTimeout(timer);gone('讀取活動失敗。')});
+  db.collection(P).onSnapshot(snap=>{
     clearTimeout(timer);
     const next={};
     for(const d of snap.docs){const v=d.data();if(v&&v.name)next[d.id]={name:String(v.name),busy:Array.isArray(v.busy)?v.busy.map(String):[]}}
     people=next;
     if(me&&people[me]&&!dirty&&!saving)myBusy=new Set(people[me].busy);
-    if(!me){const saved=store.get('freeday-me');if(saved&&people[saved])useMe(saved)}
+    if(!me){const saved=store.get('freeday-me-'+E);if(saved&&people[saved])useMe(saved)}
     status(Object.keys(people).length?'即時同步中。點日曆上的日期標記你有事。':'即時同步中。輸入名字就可以開始填。');
     render();
   },()=>{clearTimeout(timer);status('讀取共享資料失敗。')});

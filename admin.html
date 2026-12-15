@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>後台｜找共同空檔</title>
+<meta name="robots" content="noindex">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#211e1b);--ink:light-dark(#141210,#f1ede7);--mute:light-dark(#6b655e,#a59e95);--line:light-dark(#d4cfc8,#3a3530);--brick:#c8371e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk","Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--brick);outline-offset:2px}
+.wrap{max-width:960px;margin:0 auto;padding:0 16px}
+header{padding:28px 0 18px;border-bottom:2px solid var(--ink)}
+header .wrap{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between}
+h1{font-size:clamp(32px,6vw,48px);line-height:1.05;margin:0}
+h2{font-size:22px;margin:0 0 12px}
+.sub{color:var(--mute);margin:6px 0 0}
+.btn{min-height:44px;padding:8px 16px;border:0;background:var(--ink);color:var(--bg);font-weight:600}
+.btn.alt{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn.red{background:var(--brick);color:#fff}
+.sm{min-height:40px;padding:6px 12px;font-size:14px}
+main{padding:24px 0 48px;display:grid;gap:20px}
+.card{background:var(--panel);border:1px solid var(--line);padding:18px}
+.form{display:grid;gap:12px;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) auto;align-items:end}
+@media(max-width:700px){.form{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.form .t,.form .btn{grid-column:1/-1}}
+label{display:grid;gap:4px;font-size:14px;font-weight:600}
+input{min-height:44px;padding:8px 10px;border:1px solid var(--line);background:var(--bg);font-size:16px;font-weight:400;width:100%}
+.msg{font-size:14px;color:var(--mute);margin:10px 0 0;min-height:1.4em}
+.ev{border-top:1px solid var(--line);padding:14px 0;display:grid;gap:8px}
+.ev:first-child{border-top:0;padding-top:0}
+.ev .top{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
+.ev b{font-size:19px}
+.ev .meta{color:var(--mute);font-size:14px}
+.ev .link{font-size:13px;color:var(--mute);overflow-wrap:anywhere}
+.acts{display:flex;flex-wrap:wrap;gap:6px}
+.gate{font-size:18px}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div>
+      <h1>後台</h1>
+      <p class="sub">建立、修改、刪除找共同時間的頁面</p>
+    </div>
+    <div id="acct"></div>
+  </div>
+</header>
+<main class="wrap">
+  <div class="card gate" id="gate">載入中…</div>
+
+  <section class="card" id="create" hidden>
+    <h2>新增頁面</h2>
+    <div class="form">
+      <label class="t">標題<input id="nTitle" maxlength="40" placeholder="例如：寒假聚餐"></label>
+      <label>開始日期<input id="nStart" type="date"></label>
+      <label>結束日期<input id="nEnd" type="date"></label>
+      <button class="btn" id="nGo">建立</button>
+    </div>
+    <p class="msg" id="nMsg">範圍最多 120 天。建立後會產生一個連結，傳給大家填就好。</p>
+  </section>
+
+  <section class="card" id="migCard" hidden>
+    <h2>舊版資料</h2>
+    <p style="margin:0 0 12px">把舊版網站大家填過的資料搬到新版，變成一個頁面。舊的網址也會直接打開這一頁。按一次就好，重按只會覆蓋成一樣的內容。</p>
+    <button class="btn" id="mig">搬移舊資料</button>
+    <p class="msg" id="mMsg"></p>
+  </section>
+
+  <section class="card" id="listCard" hidden>
+    <h2>所有頁面（<span id="n">0</span>）</h2>
+    <div id="list"><p class="msg">還沒有頁面。</p></div>
+  </section>
+</main>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="firebase-config.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const pad=n=>String(n).padStart(2,'0');
+const key=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const parse=s=>{const[a,b,c]=String(s).split('-').map(Number);return new Date(a,(b||1)-1,c||1)};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const WD='日一二三四五六';
+const fmt=k=>{const d=parse(k);return d.getFullYear()+'/'+(d.getMonth()+1)+'/'+d.getDate()+'（'+WD[d.getDay()]+'）'};
+const rid=()=>{const c='abcdefghijkmnpqrstuvwxyz23456789';let s='';const a=crypto.getRandomValues(new Uint8Array(8));for(const x of a)s+=c[x%c.length];return s};
+const linkOf=id=>new URL('index.html?e='+id,location.href).href;
+const check=(s,e)=>{if(!s||!e)return '請選開始和結束日期。';if(parse(e)<parse(s))return '結束日期要在開始日期之後。';if((parse(e)-parse(s))/864e5>119)return '範圍最多 120 天。';return ''};
+
+let db,events=[],counts={},editing=null,unsub=null;
+const today=new Date();today.setHours(0,0,0,0);
+const later=new Date(today);later.setDate(later.getDate()+30);
+$('#nStart').value=key(today);$('#nEnd').value=key(later);
+
+try{firebase.initializeApp(window.FIREBASE_CONFIG);db=firebase.firestore()}
+catch(e){$('#gate').textContent='Firebase 設定有誤，請檢查 firebase-config.js。'}
+
+const ADMIN='arlen7182';
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+function showGate(msg){
+  $('#acct').innerHTML='';
+  $('#gate').hidden=false;$('#create').hidden=true;$('#listCard').hidden=true;$('#migCard').hidden=true;
+  $('#gate').innerHTML='<p style="margin:0 0 12px">輸入帳號名稱進入後台</p><div style="display:flex;gap:8px;flex-wrap:wrap"><input id="acc" style="flex:1 1 180px" autocomplete="username" placeholder="帳號名稱"><button class="btn" id="in">進入後台</button></div><p class="msg" id="gMsg">'+(msg||'')+'</p>';
+  $('#acc').addEventListener('keydown',e=>{if(e.key==='Enter')$('#in').click()});
+}
+function enter(){
+  if(!db){showGate('Firebase 設定有誤，請檢查 firebase-config.js。');return}
+  store.set('freeday-admin','1');
+  $('#acct').innerHTML='<button class="btn alt sm" id="out">登出</button>';
+  $('#gate').hidden=true;$('#create').hidden=false;$('#listCard').hidden=false;$('#migCard').hidden=false;
+  if(unsub)return;
+  unsub=db.collection('events').orderBy('created','desc').onSnapshot(snap=>{
+    events=snap.docs.map(d=>{const v=d.data();return{id:d.id,title:String(v.title||'未命名'),start:String(v.start||''),end:String(v.end||'')}});
+    if(!editing)renderList();loadCounts();
+  },e=>{$('#list').innerHTML='<p class="msg">讀取失敗：'+esc(e.message)+'</p>'});
+}
+function renderList(){
+  $('#n').textContent=events.length;
+  if(!events.length){$('#list').innerHTML='<p class="msg">還沒有頁面，用上面的表單建立一個。</p>';return}
+  $('#list').innerHTML=events.map(ev=>{
+    const id=esc(ev.id);
+    if(editing===ev.id)return '<div class="ev" data-id="'+id+'"><div class="form">'+
+      '<label class="t">標題<input class="eT" maxlength="40" value="'+esc(ev.title)+'"></label>'+
+      '<label>開始日期<input class="eS" type="date" value="'+esc(ev.start)+'"></label>'+
+      '<label>結束日期<input class="eE" type="date" value="'+esc(ev.end)+'"></label>'+
+      '<div class="acts"><button class="btn sm" data-a="save">儲存</button><button class="btn alt sm" data-a="cancel">取消</button></div></div><p class="msg eM"></p></div>';
+    const c=counts[ev.id];
+    return '<div class="ev" data-id="'+id+'"><div class="top"><b>'+esc(ev.title)+'</b><span class="meta">'+fmt(ev.start)+' 到 '+fmt(ev.end)+'・'+(c==null?'…':c+' 人回覆')+'</span></div>'+
+      '<div class="link">'+esc(linkOf(ev.id))+'</div>'+
+      '<div class="acts"><button class="btn sm" data-a="copy">複製連結</button><a class="btn alt sm" style="text-decoration:none;display:inline-flex;align-items:center" href="'+esc(linkOf(ev.id))+'" target="_blank" rel="noopener">開啟</a><button class="btn alt sm" data-a="edit">修改</button><button class="btn alt sm" data-a="del">刪除</button></div></div>';
+  }).join('');
+}
+async function loadCounts(){
+  for(const ev of events){
+    try{const q=await db.collection('events/'+ev.id+'/people').get();counts[ev.id]=q.size}catch(e){}
+  }
+  if(!editing)renderList();
+}
+
+if(store.get('freeday-admin')==='1')enter();else showGate();
+
+document.addEventListener('click',async e=>{
+  const t=e.target;
+  if(t.id==='in'){if($('#acc').value.trim()===ADMIN)enter();else $('#gMsg').textContent='帳號名稱不對。';return}
+  if(t.id==='out'){store.set('freeday-admin','');if(unsub){unsub();unsub=null}showGate();return}
+  if(t.id==='nGo'){
+    const title=$('#nTitle').value.trim()||'找一天大家都有空',s=$('#nStart').value,en=$('#nEnd').value,m=$('#nMsg');
+    const bad=check(s,en);if(bad){m.textContent=bad;return}
+    t.disabled=true;
+    try{const id=rid();await db.doc('events/'+id).set({title,start:s,end:en,created:Date.now()});$('#nTitle').value='';m.textContent='已建立「'+title+'」，連結在下面。'}
+    catch(err){m.textContent='建立失敗：'+err.message}
+    t.disabled=false;return;
+  }
+  if(t.id==='mig'){
+    const m=$('#mMsg');t.disabled=true;m.textContent='搬移中…';
+    try{
+      const c=await db.doc('config/main').get();const v=c.exists?c.data():{};
+      const ps=await db.collection('people').get();
+      if(ps.empty&&!c.exists){m.textContent='找不到舊版資料。'}
+      else{
+        await db.doc('events/old').set({title:String(v.title||'找一天大家都有空'),start:String(v.start||'2027-01-01'),end:String(v.end||'2027-02-21'),created:Date.now()});
+        for(const d of ps.docs){const x=d.data();if(!x||!x.name)continue;await db.doc('events/old/people/'+d.id).set({name:String(x.name),busy:Array.isArray(x.busy)?x.busy.map(String):[],t:x.t||Date.now()})}
+        m.textContent='搬好了！共 '+ps.size+' 人的資料，在下面的列表可以看到。';
+      }
+    }catch(err){m.textContent='搬移失敗：'+err.message+'（請確認 Firebase 規則已更新）'}
+    t.disabled=false;return;
+  }
+  const a=t.dataset&&t.dataset.a;if(!a)return;
+  const row=t.closest('.ev');const id=row.dataset.id;const ev=events.find(x=>x.id===id);
+  if(a==='copy'){
+    try{await navigator.clipboard.writeText(linkOf(id));t.textContent='已複製！'}catch(err){t.textContent='複製失敗，請手動複製'}
+    setTimeout(()=>{t.textContent='複製連結'},1500);return;
+  }
+  if(a==='edit'){editing=id;renderList();return}
+  if(a==='cancel'){editing=null;renderList();return}
+  if(a==='save'){
+    const title=row.querySelector('.eT').value.trim()||'找一天大家都有空',s=row.querySelector('.eS').value,en=row.querySelector('.eE').value;
+    const bad=check(s,en);if(bad){row.querySelector('.eM').textContent=bad;return}
+    try{await db.doc('events/'+id).update({title,start:s,end:en});editing=null;renderList()}catch(err){row.querySelector('.eM').textContent='儲存失敗：'+err.message}
+    return;
+  }
+  if(a==='del'){
+    if(t.dataset.c!=='1'){t.dataset.c='1';t.textContent='確定刪除「'+(ev?ev.title:'')+'」？再按一次';t.classList.add('red');return}
+    t.disabled=true;t.textContent='刪除中…';
+    try{
+      const q=await db.collection('events/'+id+'/people').get();
+      for(const d of q.docs)await d.ref.delete();
+      await db.doc('events/'+id).delete();
+    }catch(err){t.textContent='刪除失敗';t.disabled=false}
+  }
+});
+}
+</script>
+</body>
+</html>
